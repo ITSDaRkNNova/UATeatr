@@ -14,7 +14,6 @@
         return d.replace(/\/+$/, '');
     }
 
-    // Запит через XHR з cookie (для входу в акаунт)
     function ajax(method, url, body, cb) {
         var x = new XMLHttpRequest();
         x.open(method, url, true);
@@ -31,7 +30,6 @@
         x.send(body || null);
     }
 
-    // Розшифровка посилання HDRezka ("#h" + base64 з "сміттям")
     function decodeTrash(data) {
         if (!data || data.charAt(0) !== '#') return data;
         var trash = ['$$!!@$$@^!@#$$@', '@@@@@!##!^^^', '####^!!##!@@', '^^^!@##!!##', '$$#!!@#!@##'];
@@ -47,7 +45,6 @@
         } catch (e) { return ''; }
     }
 
-    // Плейлист виду "[1080p]url1 or url2,[720p]url3"
     function parsePlaylist(str) {
         var out = [];
         (str || '').split(',').forEach(function (part) {
@@ -126,11 +123,10 @@
             if (!j.success) return cb(j.message || 'Сервер відмовив');
             var list = parsePlaylist(decodeTrash(j.url));
             if (!list.length) return cb('Порожній плейлист');
-            cb(null, list[list.length - 1].file); // найвища якість — останній
+            cb(null, list[list.length - 1].file);
         });
     }
 
-    // Компонент: озвучки, сезони, серії
     function component(object) {
         var self = this;
         var scroll = new Lampa.Scroll({ mask: true, over: true });
@@ -236,17 +232,17 @@
 
         Lampa.SettingsApi.addParam({
             component: 'rezka_own',
-            param: { name: K.domain, type: 'input', default: 'https://rezka.fi' },
+            param: { name: K.domain, type: 'input', values: '', default: 'https://rezka.fi' },
             field: { name: 'Адреса сайту', description: 'Без шляхів, наприклад https://rezka.fi' }
         });
         Lampa.SettingsApi.addParam({
             component: 'rezka_own',
-            param: { name: K.login, type: 'input', default: '' },
+            param: { name: K.login, type: 'input', values: '', default: '' },
             field: { name: 'Логін / E-mail', description: 'Для серіалів часто потрібен вхід' }
         });
         Lampa.SettingsApi.addParam({
             component: 'rezka_own',
-            param: { name: K.pass, type: 'input', default: '' },
+            param: { name: K.pass, type: 'input', values: '', default: '' },
             field: { name: 'Пароль', description: 'Зберігається лише на пристрої' }
         });
         Lampa.SettingsApi.addParam({
