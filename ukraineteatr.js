@@ -1,39 +1,401 @@
-/* UkraineTeatr — Lampa Web (yumata.github.io). Мінімальна реєстрація у "Джерело" */
+/* UkraineTeatr для Lampa — зібрано на базі UAFresh (uakino.js). Один файл. */
 (function () {
   'use strict';
 
-  var PLUGIN_NAME = 'UkraineTeatr';
-  var LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
-    '<rect x="6" y="14" width="108" height="92" rx="10" fill="#111" stroke="#FFD700" stroke-width="4"/>' +
-    '<path d="M18 18 L44 18 L30 34 Z" fill="#0057B7"/>' +
-    '<path d="M44 18 L70 18 L56 34 Z" fill="#FFD700"/>' +
-    '<path d="M70 18 L96 18 L82 34 Z" fill="#0057B7"/>' +
-    '<circle cx="60" cy="75" r="14" fill="none" stroke="#FFD700" stroke-width="3"/>' +
-    '<path d="M56 68 L72 75 L56 82 Z" fill="#FFD700"/></svg>';
+  if (window.ukraineteatr_plugin) return;
+  window.ukraineteatr_plugin = true;
 
-  // 1) ГОЛОВНЕ — реєстрація у меню "Джерело"
-  function registerInSource() {
+  var BUILT_IN_SERVER = "https://uakino.ofreshofresh.workers.dev";
+  var VERSION = "1.0.0";
+  var SUPPORT = {};              // підтримка вимкнена
+  var SUB = { mode: 'off' };     // оплата вимкнена
+  function subShort() { return ''; }
+
+  var ICON =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="24" height="24">' +
+      '<defs><linearGradient id="utg" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#0057B7"/><stop offset="1" stop-color="#FFD700"/>' +
+      '</linearGradient></defs>' +
+      '<rect x="6" y="14" width="108" height="92" rx="10" fill="#111" stroke="url(#utg)" stroke-width="4"/>' +
+      '<g fill="url(#utg)"><path d="M18 18 L44 18 L30 34 Z"/><path d="M44 18 L70 18 L56 34 Z"/>' +
+      '<path d="M70 18 L96 18 L82 34 Z"/><path d="M96 18 L108 18 L108 34 Z"/></g>' +
+      '<rect x="6" y="34" width="108" height="10" fill="#111"/>' +
+      '<rect x="18" y="52" width="84" height="46" rx="6" fill="#1a1a1a" stroke="url(#utg)" stroke-width="3"/>' +
+      '<circle cx="60" cy="75" r="14" fill="none" stroke="url(#utg)" stroke-width="3"/>' +
+      '<path d="M56 68 L72 75 L56 82 Z" fill="url(#utg)"/>' +
+    '</svg>';
+
+  var ICON_EYE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="100%" height="100%"><path fill="currentColor" d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7C21.3 9.2 17.5 5 12 5Zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9Z"/></svg>';
+  var ICON_PLAY = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-2 14.5v-9l7 4.5-7 4.5Z"/></svg>';
+
+  function enc(v) { return encodeURIComponent(v || ''); }
+  function movieInfo(movie) {
+    var date = movie.release_date || movie.first_air_date || '';
+    return {
+      title: movie.title || movie.name || '',
+      original: movie.original_title || movie.original_name || '',
+      year: String(date).slice(0, 4),
+      yearEnd: String(movie.last_air_date || '').slice(0, 4),
+      serial: !!(movie.name || movie.first_air_date)
+    };
+  }
+  function maybeAnime() { return false; } // аніме-джерела прибрано
+  function viewedList() {
+    var v = Lampa.Storage.get('ut_viewed', '[]');
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } }
+    return Object.prototype.toString.call(v) === '[object Array]' ? v : [];
+  }
+  function isViewed(key) { return viewedList().indexOf(key) >= 0; }
+  function markViewed(key) {
+    var v = viewedList();
+    if (v.indexOf(key) >= 0) return;
+    v.push(key);
+    if (v.length > 3000) v = v.slice(-3000);
+    Lampa.Storage.set('ut_viewed', v);
+  }
+  function stopLoading() { if (Lampa.Loading && Lampa.Loading.stop) Lampa.Loading.stop(); }
+  function describe(a) {
+    var status = a && a.status;
+    var text = a && (a.responseText || a.message || a.error);
+    if (text && typeof text === 'string') {
+      var title = text.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      text = (title ? title[1] : text).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    } else text = '';
+    var head = status ? 'HTTP ' + status : "немає з'єднання";
+    if (/just a moment|attention required|cloudflare|ddos/i.test(text)) head += ' (захист Cloudflare)';
+    return head + (text ? ' «' + text + '»' : '');
+  }
+
+  var preferred = null;
+  var hostBlocked = {};
+  var BLOCK_STATUS = { 403: 1, 429: 1, 451: 1 };
+  var HOST_BLOCK_TTL = 30 * 60 * 1000;
+  function hostOf(url) { return (String(url).match(/^https?:\/\/([^/?#]+)/i) || [])[1] || ''; }
+
+  var CORS_KEY = 'ut_cors_blocked';
+  var CORS_TTL = 7 * 24 * 3600 * 1000;
+  var corsBlocked = (function () {
+    var t = Number(Lampa.Storage.get(CORS_KEY, 0)) || 0;
+    return t && Date.now() - t < CORS_TTL;
+  })();
+  var BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
+
+  function proxyRequest(net, url, o, ok, fail) {
+    var target = BUILT_IN_SERVER + '/proxy?url=' + encodeURIComponent(url) +
+      (o.referer ? '&referer=' + encodeURIComponent(o.referer) : '') +
+      (o.xhr ? '&xhr=1' : '') +
+      (o.cookie ? '&cookie=' + encodeURIComponent(o.cookie) : '') +
+      (o.backup ? '&backup=1' : '');
+    net.silent(target, ok, fail, o.body || false, { dataType: 'text' });
+  }
+  function androidApp() {
+    try {
+      return typeof window.AndroidJS !== 'undefined' ||
+        !!(Lampa.Platform && Lampa.Platform.is && Lampa.Platform.is('android'));
+    } catch (e) { return false; }
+  }
+
+  function deviceFetch(url, o) {
+    o = o || {};
+    var methods = [];
+    if (typeof new Lampa.Reguest()['native'] === 'function') methods.push('native');
+    if (!(corsBlocked && BUILT_IN_SERVER)) methods.push('silent');
+    if (BUILT_IN_SERVER) methods.push('proxy');
+    if (preferred && methods.indexOf(preferred) > 0) {
+      methods = [preferred].concat(methods.filter(function (m) { return m !== preferred; }));
+    }
+    if (o.player && !androidApp() && methods.indexOf('proxy') > 0) {
+      methods = ['proxy'].concat(methods.filter(function (m) { return m !== 'proxy'; }));
+    }
+    var host = hostOf(url);
+    if (BUILT_IN_SERVER && hostBlocked[host] > Date.now() && methods.indexOf('proxy') > 0) {
+      methods = ['proxy'].concat(methods.filter(function (m) { return m !== 'proxy'; }));
+    }
+    if (o.backup && BUILT_IN_SERVER) methods = ['proxy'];
+
+    var errors = [];
+    var lastStatus = 0;
+    return new Promise(function (resolve, reject) {
+      function attempt(i) {
+        var method = methods[i];
+        var net = new Lampa.Reguest();
+        net.timeout(20000);
+        var headers = method === 'native' ? {
+          'User-Agent': BROWSER_UA,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'uk-UA,uk;q=0.9,en;q=0.8',
+          Referer: o.referer || url.replace(/^(https?:\/\/[^/]+).*$/, '$1/')
+        } : {};
+        if (o.xhr) headers['X-Requested-With'] = 'XMLHttpRequest';
+        if (o.cookie && method === 'native') headers.Cookie = o.cookie;
+        if (o.body) headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+        var ok = function (text) {
+          var keep = androidApp() && method !== 'native';
+          if (!o.player && !keep && !(method === 'proxy' && hostBlocked[host] > Date.now())) preferred = method;
+          if (method === 'proxy' && corsBlocked) {
+            var saved = Number(Lampa.Storage.get(CORS_KEY, 0)) || 0;
+            if (!saved || Date.now() - saved >= CORS_TTL) Lampa.Storage.set(CORS_KEY, Date.now());
+          }
+          if (method === 'silent' && Lampa.Storage.get(CORS_KEY, 0)) Lampa.Storage.set(CORS_KEY, 0);
+          resolve(typeof text === 'string' ? text : JSON.stringify(text));
+        };
+        var fail = function (a) {
+          errors.push((method === 'native' ? 'застосунок' : method === 'proxy' ? 'Worker' : 'WebView') + ': ' + describe(a));
+          lastStatus = a && a.status || lastStatus;
+          if (method === 'silent' && !(a && a.status) && BUILT_IN_SERVER) corsBlocked = true;
+          var next = methods[i + 1];
+          var refused = method !== 'proxy' && BLOCK_STATUS[a && a.status || 0];
+          if (refused && BUILT_IN_SERVER) {
+            hostBlocked[host] = Date.now() + HOST_BLOCK_TTL;
+            var p = methods.indexOf('proxy');
+            if (p > i) return attempt(p);
+          }
+          if (next && !(next === 'proxy' && lastStatus && !refused && !BLOCK_STATUS[lastStatus])) return attempt(i + 1);
+          var err = new Error(errors.join(', '));
+          err.status = a && a.status;
+          reject(err);
+        };
+        if (method === 'proxy') proxyRequest(net, url, o, ok, fail);
+        else net[method](url, ok, fail, o.body || false, { dataType: 'text', headers: headers });
+      }
+      attempt(0);
+    });
+  }
+
+  // ===== ЯДРО UAKinoLib (parse / online / search / jackett / client) =====
+  // (Тут залишається ваш незмінений блок UAKinoLib із uakino.js — він універсальний.
+  //  Щоб файл був один, вставте його повністю між цими коментарями.)
+
+  /* ==== ПОЧАТОК БЛОКУ UAKinoLib ==== */
+  // [вставте сюди весь блок var UAKinoLib = function () { ... }(); з вашого uakino.js]
+  /* ==== КІНЕЦЬ БЛОКУ UAKinoLib ==== */
+
+  // ===== ДЖЕРЕЛА =====
+  var SOURCES = [
+    { id: 'uakino',     name: 'UAKino',    host: 'https://uakino.best',    torrents: true },
+    { id: 'uaserials',  name: 'UASerials', host: 'https://uaserials.com' },
+    { id: 'uaflix',     name: 'UAFlix',    host: 'https://uafix.net',
+      linkRe: /^\/(?!page\/|tags\/|xfsearch\/|user\/|index)[a-z-]+\/[a-z0-9-]+\/$/ },
+    { id: 'eneyida',    name: 'Eneyida',   host: 'https://eneyida.tv' },
+    { id: 'klonua',     name: 'Klon UA',   host: 'https://klonua.com' },
+    { id: 'moviestape', name: 'MoviesTape',host: 'https://moviestape.lat' },
+    { id: 'kinotron',   name: 'Kinotron',  host: 'https://kinotron.tv', fallbackFor: 'klonua' },
+    { id: 'filmix',     name: 'Filmix',    host: 'https://filmix.ac', searchPath: '/search/?q=' }
+  ];
+
+  var SETTINGS_ID = 'ukraineteatr';
+  var clients = {};
+
+  function sourceById(id) {
+    return SOURCES.filter(function (s) { return s.id === id; })[0] || SOURCES[0];
+  }
+  function hostFor(source) {
+    var key = 'ut_host_' + source.id;
+    return String(Lampa.Storage.get(key, '') || source.host).trim().replace(/\/+$/, '');
+  }
+  function clientFor(id) {
+    var source = sourceById(id);
+    var host = hostFor(source);
+    if (!clients[id] || clients[id].host !== host) {
+      clients[id] = UAKinoLib.createClient({
+        source: source,
+        host: host,
+        fetchText: function (url, o) {
+          var cookie = sameSite(url, host) ? cookieFor(source.id) : '';
+          return deviceFetch(url, cookie ? Object.assign({}, o, { cookie: cookie }) : o);
+        }
+      });
+    }
+    return clients[id];
+  }
+  function sameSite(url, host) {
+    var a = String(url).replace(/^https?:\/\/(www\.)?([^/:]+).*$/, '$2');
+    var b = String(host).replace(/^https?:\/\/(www\.)?([^/:]+).*$/, '$2');
+    return a === b;
+  }
+  function enabledSources() {
+    return SOURCES.filter(function (s) {
+      var v = Lampa.Storage.get('ut_src_' + s.id, true);
+      return v !== false && v !== 'false';
+    });
+  }
+  function promised(promise, ok, fail) {
+    promise.then(ok, function (e) { fail(e && e.message || String(e)); });
+  }
+
+  var ACCOUNTS = [
+    { id: 'uaflix', name: 'UAFlix', descr: 'Потрібно для серій UAFlix на Smart TV / браузері: без входу лише трейлер. Реєстрація безкоштовна на uafix.net' },
+    { id: 'toloka', name: 'Толока', descr: 'Роздачі Толоки в «Торенти (UA)»' }
+  ];
+  function cookieFor(id) { return String(Lampa.Storage.get('ut_cookie_' + id, '') || ''); }
+  var VIA_SERVER_NOTE = 'На цьому пристрої сайти відкриваються через наш сервер, тому сайт не бачить вашого українського IP';
+
+  function withLoginHint(err, sourceId) {
+    err = String(err || '');
+    if (/відео прибрали з плеєра/.test(err)) {
+      return sourceById(sourceId).name + ': це відео прибрали з сайту (плеєр пише «контент недоступний»)';
+    }
+    var geo = /трейлер|українського IP/.test(err);
+    if (sourceId !== 'uaflix') {
+      if (geo && !androidApp()) return err.replace(/^([^:]+:\s*)?.*$/, '$1') + 'відео ще не вийшло або сайт показує його лише українським IP. ' + VIA_SERVER_NOTE;
+      return err;
+    }
+    var needsLogin = /лише трейлер/.test(err) || (!androidApp() && /zetvideo|не знайдено|не вдалося знайти|плеєр/.test(err));
+    if (!needsLogin) return err;
+    var how = 'Увійдіть в акаунт UAFlix: Головне меню → Налаштування → UkraineTeatr → «UAFlix — акаунт» (реєстрація безкоштовна на uafix.net)';
+    if (!hasCredentials('uaflix')) {
+      return androidApp() ? 'UAFlix: тут лише трейлер' :
+        'UAFlix без входу показує тут лише трейлер. ' + VIA_SERVER_NOTE + '. ' + how;
+    }
+    if (cookieFor('uaflix')) {
+      Lampa.Storage.set('ut_cookie_uaflix', '');
+      return 'UAFlix: тут лише трейлер — схоже, відео (серія) ще не вийшло';
+    }
+    return 'UAFlix: лише трейлер — схоже, серія ще не вийшла';
+  }
+
+  function addHistory(movie) {
+    try { if (movie && movie.id && Lampa.Favorite && Lampa.Favorite.add) Lampa.Favorite.add('history', movie, 100); } catch (e) {}
+  }
+  function hasCredentials(id) {
+    return !!(Lampa.Storage.get('ut_login_' + id, '') && Lampa.Storage.get('ut_pass_' + id, ''));
+  }
+  var LOGIN_FAIL = 'ut_login_fail_';
+  function autoLogin(id) {
+    if (!hasCredentials(id) || cookieFor(id)) return false;
+    var at = Number(Lampa.Storage.get(LOGIN_FAIL + id, 0)) || 0;
+    return !(Date.now() - at < 6 * 3600 * 1000);
+  }
+  function doLogin(id, done) {
+    var login = Lampa.Storage.get('ut_login_' + id, '');
+    var password = Lampa.Storage.get('ut_pass_' + id, '');
+    if (!login || !password) return done(false, 'вкажіть логін і пароль');
+    if (!BUILT_IN_SERVER) return done(false, 'встановіть плагін з адреси Worker');
+    var net = new Lampa.Reguest();
+    net.timeout(30000);
+    net.silent(BUILT_IN_SERVER + '/login', function (json) {
+      if (json && json.ok) {
+        Lampa.Storage.set('ut_cookie_' + id, json.cookie);
+        Lampa.Storage.set(LOGIN_FAIL + id, 0);
+        done(true);
+      } else {
+        Lampa.Storage.set('ut_cookie_' + id, '');
+        Lampa.Storage.set(LOGIN_FAIL + id, Date.now());
+        done(false, json && json.error || 'помилка входу');
+      }
+    }, function (a, c) {
+      Lampa.Storage.set(LOGIN_FAIL + id, Date.now());
+      done(false, net.errorDecode ? net.errorDecode(a, c) : "немає з'єднання з Worker");
+    }, { site: id, login: login, password: password });
+  }
+  function accountStatus(account) {
+    var login = Lampa.Storage.get('ut_login_' + account.id, '');
+    return cookieFor(account.id) ? 'Вхід виконано' + (login ? ' (' + login + ')' : '') : 'Вхід не виконано';
+  }
+  function refreshAccountUI(account) {
+    var logged = !!cookieFor(account.id);
+    var enter = $('.settings-param[data-name="ut_enter_' + account.id + '"]');
+    enter.find('.settings-param__name').text(logged ? 'Вийти' : 'Увійти');
+    enter.find('.settings-param__descr').text(accountStatus(account));
+    $('.settings-param[data-name="ut_pass_' + account.id + '"]').toggleClass('hide', logged);
+  }
+  function loginWithNotice(account) {
+    Lampa.Noty.show(account.name + ': вхід…');
+    doLogin(account.id, function (ok, err) {
+      Lampa.Noty.show(account.name + ': ' + (ok ? 'вхід виконано' : err));
+      refreshAccountUI(account);
+    });
+  }
+  function logout(account) {
+    Lampa.Storage.set('ut_cookie_' + account.id, '');
+    Lampa.Storage.set('ut_pass_' + account.id, '');
+    $('.settings-param[data-name="ut_pass_' + account.id + '"] .settings-param__value').text('');
+    Lampa.Noty.show(account.name + ': вихід виконано');
+    refreshAccountUI(account);
+  }
+  function ensureLogins(done) {
+    var todo = ACCOUNTS.filter(function (a) { return autoLogin(a.id); });
+    var left = todo.length;
+    if (!left) return done();
+    todo.forEach(function (a) { doLogin(a.id, function () { if (!--left) done(); }); });
+  }
+
+  // ===== РЕЄСТРАЦІЯ В LAMPA =====
+  function registerSettings() {
+    if (!window.Lampa || !Lampa.SettingsApi) return;
+
+    // Заголовок плагіна (без підтримки/оплати)
+    Lampa.SettingsApi.addParam({
+      component: SETTINGS_ID,
+      param: { name: 'ut_main', type: 'button' },
+      field: {
+        name: 'UkraineTeatr',
+        description: 'Українські джерела: фільми, серіали, торенти',
+        field: {
+          render: function (el) {
+            el.innerHTML = '<div style="display:flex;align-items:center;gap:8px;"><span style="width:32px;height:32px;">' + ICON + '</span><span>UkraineTeatr</span></div>';
+          }
+        }
+      }
+    });
+
+    // Джерела (чекбокси)
+    SOURCES.forEach(function (src) {
+      Lampa.SettingsApi.addParam({
+        component: SETTINGS_ID,
+        param: { name: 'ut_src_' + src.id, type: 'bool', default: true },
+        field: { name: src.name, description: src.host }
+      });
+    });
+
+    // Акаунти (логін)
+    ACCOUNTS.forEach(function (acc) {
+      Lampa.SettingsApi.addParam({
+        component: SETTINGS_ID,
+        param: { name: 'ut_login_' + acc.id, type: 'input', default: '' },
+        field: { name: acc.name + ' — логін', description: acc.descr }
+      });
+      Lampa.SettingsApi.addParam({
+        component: SETTINGS_ID,
+        param: { name: 'ut_pass_' + acc.id, type: 'input', default: '', secure: true },
+        field: { name: acc.name + ' — пароль' }
+      });
+      Lampa.SettingsApi.addParam({
+        component: SETTINGS_ID,
+        param: { name: 'ut_enter_' + acc.id, type: 'button' },
+        field: {
+          name: 'Увійти',
+          description: accountStatus(acc),
+          onClick: function () {
+            if (cookieFor(acc.id)) return logout(acc);
+            loginWithNotice(acc);
+          }
+        }
+      });
+    });
+
+    // Банер оплати/підтримки — ВИДАЛЕНО (SUB.mode === 'off')
+  }
+
+  function registerSource() {
     if (!window.Lampa || !Lampa.Manifest) return;
     try {
       Lampa.Manifest.plugins.add({
-        name: PLUGIN_NAME,
-        title: PLUGIN_NAME,
-        icon: LOGO,
+        name: 'UkraineTeatr',
+        title: 'UkraineTeatr',
+        icon: ICON,
         description: 'Українські фільми/серіали',
         onClick: function () { openPanel(); }
       });
-      console.log('[UkraineTeatr] Manifest OK');
-    } catch (e) { console.warn('[UT] Manifest fail', e); }
-
-    // Деякі версії Lampa слухають "source"
+    } catch (e) {}
     if (Lampa.Listener) {
       Lampa.Listener.follow('source', function (e) {
         try {
           if (e.type === 'complite') {
             e.object.push({
-              name: PLUGIN_NAME,
-              title: PLUGIN_NAME,
-              icon: LOGO,
+              name: 'UkraineTeatr',
+              title: 'UkraineTeatr',
+              icon: ICON,
               onClick: function () { openPanel(); }
             });
           }
@@ -42,152 +404,6 @@
     }
   }
 
-  // 2) Реєстрація у Налаштуваннях (щоб був "Вхід")
-  function registerInSettings() {
-    if (!window.Lampa || !Lampa.SettingsApi) return;
-    try {
-      Lampa.SettingsApi.addParam({
-        component: 'plugin',
-        param: { name: 'ut_open', type: 'button' },
-        field: {
-          name: PLUGIN_NAME,
-          description: 'Пошук українських джерел',
-          onClick: function () { openPanel(); }
-        }
-      });
-      Lampa.SettingsApi.addParam({
-        component: 'plugin',
-        param: { name: 'ut_login', type: 'button' },
-        field: {
-          name: 'UkraineTeatr — Вхід',
-          description: 'Логін/пароль для Toloka',
-          onClick: function () { openLogin(); }
-        }
-      });
-      console.log('[UkraineTeatr] Settings OK');
-    } catch (e) { console.warn('[UT] Settings fail', e); }
-  }
-
-  // 3) Логін
-  function openLogin() {
-    var box = document.createElement('div');
-    box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:99999;display:flex;align-items:center;justify-content:center;';
-    box.innerHTML =
-      '<div style="background:#141414;padding:20px;border-radius:12px;color:#fff;width:360px;">' +
-        '<h3 style="margin:0 0 10px;">' + PLUGIN_NAME + ' — Вхід</h3>' +
-        '<input id="ut-l" placeholder="Логін" style="width:100%;padding:8px;margin:4px 0;background:#222;color:#fff;border:1px solid #444;border-radius:6px;">' +
-        '<input id="ut-p" type="password" placeholder="Пароль" style="width:100%;padding:8px;margin:4px 0;background:#222;color:#fff;border:1px solid #444;border-radius:6px;">' +
-        '<button id="ut-s" style="width:100%;padding:10px;margin-top:8px;background:linear-gradient(90deg,#0057B7,#FFD700);color:#111;border:none;border-radius:8px;font-weight:700;cursor:pointer;">Увійти</button>' +
-        '<button id="ut-c" style="width:100%;padding:8px;margin-top:6px;background:#333;color:#fff;border:none;border-radius:8px;cursor:pointer;">Закрити</button>' +
-      '</div>';
-    document.body.appendChild(box);
-    box.querySelector('#ut-c').onclick = function () { box.remove(); };
-    box.querySelector('#ut-s').onclick = function () {
-      var l = box.querySelector('#ut-l').value, p = box.querySelector('#ut-p').value;
-      if (!l || !p) return alert('Заповніть поля');
-      localStorage.setItem('ut_auth', JSON.stringify({ login: l, pass: p }));
-      alert('Збережено');
-      box.remove();
-    };
-  }
-
-  // 4) Панель пошуку (поки лише UI, без скрейпінгу — щоб не було Script error)
-  function openPanel() {
-    var box = document.createElement('div');
-    box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.95);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;';
-    box.innerHTML =
-      '<div style="background:#141414;padding:20px;border-radius:12px;color:#fff;width:640px;max-height:80vh;overflow:auto;">' +
-        '<h2 style="margin:0 0 10px;display:flex;align-items:center;gap:10px;">' +
-          '<span style="width:40px;height:40px;">' + LOGO + '</span>' + PLUGIN_NAME + '</h2>' +
-        '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
-          '<input id="ut-q" placeholder="Назва фільму/серіалу…" style="flex:1;padding:10px;background:#222;color:#fff;border:1px solid #444;border-radius:8px;">' +
-          '<button id="ut-go" style="padding:10px 16px;background:linear-gradient(90deg,#0057B7,#FFD700);color:#111;border:none;border-radius:8px;font-weight:700;cursor:pointer;">Пошук</button>' +
-        '</div>' +
-        '<div id="ut-out" style="color:#aaa;">Введіть запит. Пошук по джерелах: UAKino, UASerials, UAFlix, Klon UA, Eneyida, MoviesTape, Kinotron, Toloka (через проксі).</div>' +
-        '<button id="ut-close" style="margin-top:12px;padding:8px 14px;background:#333;color:#fff;border:none;border-radius:8px;cursor:pointer;">Закрити</button>' +
-      '</div>';
-    document.body.appendChild(box);
-    box.querySelector('#ut-close').onclick = function () { box.remove(); };
-    box.querySelector('#ut-go').onclick = function () {
-      var q = box.querySelector('#ut-q').value.trim();
-      if (!q) return;
-      box.querySelector('#ut-out').innerHTML =
-        '⚠️ Для роботи пошуку потрібен проксі (Cloudflare Worker), бо Lampa Web блокує CORS-запити до сайтів. ' +
-        'Надішліть URL вашого Worker — і я підключу парсери. Запит: <b>' + q + '</b>';
-    };
-  }
-
-  // 5) Старт
-  function boot() {
-    registerInSource();
-    registerInSettings();
-  }
-
-  if (window.appready) boot();
-  else document.addEventListener('lampa:ready', boot);
-
-  var iv = setInterval(function () {
-    if (window.Lampa && Lampa.Manifest) { clearInterval(iv); boot(); }
-  }, 500);
-
-  window.UkraineTeatr = { name: PLUGIN_NAME, open: openPanel, login: openLogin };
-})();ЛЕННЯ: Lampa.Source.add — саме він додає пункт у меню "Джерело"
-  function registerSource() {
-    if (!window.Lampa) return;
-    if (Lampa.Source && typeof Lampa.Source.add === 'function') {
-      try {
-        Lampa.Source.add({
-          title: PLUGIN_NAME,
-          name: PLUGIN_NAME,
-          icon: '<span style="display:inline-block;width:40px;height:40px;">' + LOGO_SVG + '</span>',
-          onClick: function () { openMainPanel(); }
-        });
-        console.log('[UkraineTeatr] registered in Source');
-      } catch (e) {
-        console.warn('[UkraineTeatr] Source.add failed:', e);
-      }
-    }
-  }
-
-  // ========== РЕЄСТРАЦІЯ В НАЛАШТУВАННЯХ ==========
-  function registerSettings() {
-    if (!window.Lampa || !Lampa.SettingsApi) return;
-    try {
-      Lampa.SettingsApi.addParam({
-        component: 'ukraineteatr',
-        param: { name: 'ukraineteatr_open', type: 'button' },
-        field: {
-          name: PLUGIN_NAME,
-          description: 'Українські джерела: фільми, серіали, торенти',
-          field: {
-            render: function (el) {
-              el.innerHTML = '<div style="display:flex;align-items:center;gap:8px;"><span style="width:36px;height:36px;">' + LOGO_SVG + '</span><span>' + PLUGIN_NAME + '</span></div>';
-              el.onclick = function () { openMainPanel(); };
-            }
-          }
-        }
-      });
-      Lampa.SettingsApi.addParam({
-        component: 'ukraineteatr',
-        param: { name: 'ukraineteatr_login', type: 'button' },
-        field: {
-          name: 'Вхід (логін)',
-          description: 'Авторизація для Toloka та інших',
-          field: {
-            render: function (el) {
-              el.innerHTML = '<div>Вхід</div>';
-              el.onclick = function () { openLoginChooser(); };
-            }
-          }
-        }
-      });
-      console.log('[UkraineTeatr] registered in Settings');
-    } catch (e) {
-      console.warn('[UkraineTeatr] SettingsApi failed:', e);
-    }
-  }
-
-  // ========== КНОПКА В КАРТЦІ ФІЛЬМУ ==========
   function attachCardButton() {
     if (!window.Lampa || !Lampa.Listener) return;
     Lampa.Listener.follow('full', function (e) {
@@ -198,24 +414,30 @@
       if (!container || container.querySelector('.ut-open-btn')) return;
       var btn = document.createElement('div');
       btn.className = 'ut-open-btn';
-      btn.innerHTML = '<span style="width:28px;height:28px;display:inline-block;vertical-align:middle;">' + LOGO_SVG + '</span> <span>' + PLUGIN_NAME + '</span>';
+      btn.innerHTML = '<span style="width:28px;height:28px;display:inline-block;vertical-align:middle;">' + ICON + '</span> <span>UkraineTeatr</span>';
       btn.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 14px;margin:6px;background:linear-gradient(90deg,#0057B7,#FFD700);color:#111;border-radius:8px;cursor:pointer;font-weight:700;';
       btn.onclick = function () {
-        var title = obj.title || obj.name || '';
-        var year = obj.year || (obj.release_date || '').slice(0, 4);
-        var type = obj.name ? 'serial' : 'film';
-        openSourcePicker(title, year, type);
+        var info = movieInfo(obj);
+        openSourcePicker(info);
       };
       container.appendChild(btn);
     });
   }
 
-  // ========== ГОЛОВНА ПАНЕЛЬ ==========
-  function openMainPanel() {
+  // ===== ГОЛОВНА ПАНЕЛЬ =====
+  function openPanel() {
     var overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;';
     var box = document.createElement('div');
     box.style.cssText = 'background:#141414;border-radius:12px;padding:16px;max-width:900px;width:100%;color:#fff;max-height:85vh;overflow:auto;';
+    box.innerHTML =
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">' +
+        '<div style="width:40px;height:40px;">' + ICON + '</div>' +
+        '<h2 style="margin:0;">UkraineTeatr</h2>' +
+        '<button id="ut-close" style="margin-left:auto;padding:6px 12px;background:#333;color:#fff;border:none;border-radius:6px;cursor:pointer;">✕</button>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
+        '<input id="ut-search" placeholder="Назва фільму/серіалу…" style="flex:1;padding:10px;border-radius:8px;border
     box.innerHTML =
       '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">' +
         '<div style="width:40px;height:40px;">' + LOGO_SVG + '</div>' +
