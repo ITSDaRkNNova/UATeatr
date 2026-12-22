@@ -1,24 +1,23 @@
-/* UkraineTeatr для Lampa — повна версія з реєстрацією та логіном */
+/* UkraineTeatr для Lampa — робоча версія для lampa.mx */
 (function () {
   'use strict';
 
   var PLUGIN_NAME = 'UkraineTeatr';
-  var PLUGIN_VERSION = '1.0.0';
-  var TMDB_KEY = ''; // ← вставте свій ключ TMDB (не обов'язково, можна залишити пустим)
+  var TMDB_KEY = ''; // ← TMDB API ключ (можна лишити пустим)
 
   var SOURCES = [
-    { id: 'uakino',     name: 'UAKino',    host: 'https://uakino.best',    parser: 'uakino',     auth: false },
-    { id: 'uaserials',  name: 'UASerials', host: 'https://uaserials.com',  parser: 'uaserials',  auth: false },
-    { id: 'uaflix',     name: 'UAFlix',    host: 'https://uafix.net',      parser: 'uaflix',     auth: false },
-    { id: 'klonua',     name: 'Klon UA',   host: 'https://klonua.com',     parser: 'klonua',     auth: false },
-    { id: 'eneyida',    name: 'Eneyida',   host: 'https://eneyida.tv',     parser: 'eneyida',    auth: false },
-    { id: 'moviestape', name: 'MoviesTape',host: 'https://moviestape.lat', parser: 'moviestape', auth: false },
-    { id: 'kinotron',   name: 'Kinotron',  host: 'https://kinotron.tv',    parser: 'kinotron',   auth: false },
-    { id: 'toloka',     name: 'Торенти | UA (Толока)', host: 'https://toloka.to', parser: 'toloka', auth: true }
+    { id: 'uakino',     name: 'UAKino',    host: 'https://uakino.best',    auth: false },
+    { id: 'uaserials',  name: 'UASerials', host: 'https://uaserials.com',  auth: false },
+    { id: 'uaflix',     name: 'UAFlix',    host: 'https://uafix.net',      auth: false },
+    { id: 'klonua',     name: 'Klon UA',   host: 'https://klonua.com',     auth: false },
+    { id: 'eneyida',    name: 'Eneyida',   host: 'https://eneyida.tv',     auth: false },
+    { id: 'moviestape', name: 'MoviesTape',host: 'https://moviestape.lat', auth: false },
+    { id: 'kinotron',   name: 'Kinotron',  host: 'https://kinotron.tv',    auth: false },
+    { id: 'toloka',     name: 'Торенти | UA (Толока)', host: 'https://toloka.to', auth: true }
   ];
 
   var LOGO_SVG =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">' +
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
       '<defs><linearGradient id="utg" x1="0" y1="0" x2="1" y2="1">' +
         '<stop offset="0" stop-color="#0057B7"/><stop offset="1" stop-color="#FFD700"/>' +
       '</linearGradient></defs>' +
@@ -31,14 +30,12 @@
       '<path d="M56 68 L72 75 L56 82 Z" fill="url(#utg)"/>' +
     '</svg>';
 
-  // ========== УТИЛІТИ ==========
   function fetchText(url, opts) {
     opts = opts || {};
     return fetch(url, {
       method: opts.method || 'GET',
       headers: Object.assign({
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122 Safari/537.36'
       }, opts.headers || {}),
       body: opts.body || null,
       credentials: opts.credentials || 'include'
@@ -46,6 +43,10 @@
   }
   function enc(s) { return encodeURIComponent(String(s || '').trim()); }
   function stripTags(s) { return String(s || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function tShow(msg) {
+    if (window.Lampa && Lampa.Noty && Lampa.Noty.show) Lampa.Noty.show(msg);
+    else console.log(msg);
+  }
 
   // ========== TMDB ==========
   function tmdbSearch(title, type, year) {
@@ -66,63 +67,6 @@
   }
 
   // ========== ПАРСЕРИ ==========
-  var PARSERS = {
-    uakino: {
-      search: function (host, q) {
-        return fetchText(host + '/index.php?do=search&subaction=search&story=' + enc(q))
-          .then(function (h) { return parseDleList(h, host); });
-      },
-      details: function (host, url) { return parseDlePage(host, url); }
-    },
-    uaserials: {
-      search: function (host, q) {
-        return fetchText(host + '/index.php?do=search&subaction=search&story=' + enc(q))
-          .then(function (h) { return parseDleList(h, host); });
-      },
-      details: function (host, url) { return parseDlePage(host, url); }
-    },
-    uaflix: {
-      search: function (host, q) {
-        return fetchText(host + '/search?q=' + enc(q)).then(function (h) { return parseGenericList(h, host); });
-      },
-      details: function (host, url) { return parseGenericPage(host, url); }
-    },
-    klonua: {
-      search: function (host, q) {
-        return fetchText(host + '/search?q=' + enc(q)).then(function (h) { return parseGenericList(h, host); });
-      },
-      details: function (host, url) { return parseGenericPage(host, url); }
-    },
-    eneyida: {
-      search: function (host, q) {
-        return fetchText(host + '/index.php?do=search&subaction=search&story=' + enc(q))
-          .then(function (h) { return parseDleList(h, host); });
-      },
-      details: function (host, url) { return parseDlePage(host, url); }
-    },
-    moviestape: {
-      search: function (host, q) {
-        return fetchText(host + '/index.php?do=search&subaction=search&story=' + enc(q))
-          .then(function (h) { return parseDleList(h, host); });
-      },
-      details: function (host, url) { return parseDlePage(host, url); }
-    },
-    kinotron: {
-      search: function (host, q) {
-        return fetchText(host + '/index.php?do=search&subaction=search&story=' + enc(q))
-          .then(function (h) { return parseDleList(h, host); });
-      },
-      details: function (host, url) { return parseDlePage(host, url); }
-    },
-    toloka: {
-      search: function (host, q) {
-        var url = host + '/tracker.php?nm=' + enc(q) + '&f=1&o=1&s=2&tm=-1&ts=-1&ta=-1&tt=-1&hk=-1';
-        return fetchText(url).then(function (h) { return parseTolokaList(h, host); });
-      },
-      details: function (host, url) { return parseTolokaPage(host, url); }
-    }
-  };
-
   function parseDleList(html, host) {
     var out = [], re = /<a\b[^>]*href="([^"]+)"[^>]*title="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, m;
     while ((m = re.exec(html))) {
@@ -132,19 +76,6 @@
       out.push({ id: m[1], url: m[1], title: t, original: '',
         year: (t.match(/\((\d{4})\)/) || [])[1] || null, poster: null,
         type: /сезон|серіал/i.test(t) ? 'serial' : 'film' });
-    }
-    return out.slice(0, 30);
-  }
-  function parseGenericList(html, host) {
-    var out = [], re = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, m;
-    while ((m = re.exec(html))) {
-      var inner = stripTags(m[2]);
-      if (!inner || inner.length < 2) continue;
-      var href = m[1].indexOf('http') === 0 ? m[1] : host + m[1];
-      if (out.some(function (i) { return i.url === href; })) continue;
-      out.push({ id: href, url: href, title: inner, original: '',
-        year: (inner.match(/\((\d{4})\)/) || [])[1] || null, poster: null,
-        type: /сезон|серіал/i.test(inner) ? 'serial' : 'film' });
     }
     return out.slice(0, 30);
   }
@@ -161,7 +92,19 @@
       return { title: title, poster: poster, iframes: iframes, voices: voices, seasons: seasons.sort() };
     });
   }
-  function parseGenericPage(host, url) { return parseDlePage(host, url); }
+  function parseGenericList(html, host) {
+    var out = [], re = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, m;
+    while ((m = re.exec(html))) {
+      var inner = stripTags(m[2]);
+      if (!inner || inner.length < 2) continue;
+      var href = m[1].indexOf('http') === 0 ? m[1] : host + m[1];
+      if (out.some(function (i) { return i.url === href; })) continue;
+      out.push({ id: href, url: href, title: inner, original: '',
+        year: (inner.match(/\((\d{4})\)/) || [])[1] || null, poster: null,
+        type: /сезон|серіал/i.test(inner) ? 'serial' : 'film' });
+    }
+    return out.slice(0, 30);
+  }
   function parseTolokaList(html, host) {
     var out = [], re = /<a\b[^>]*href="([^"]*viewtopic\.php\?t=\d+[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, m;
     while ((m = re.exec(html))) {
@@ -171,34 +114,244 @@
     }
     return out.slice(0, 30);
   }
-  function parseTolokaPage(host, url) {
-    return fetchText(url).then(function (html) {
-      return {
-        title: stripTags((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || ''),
-        iframes: [], voices: [], seasons: [],
-        magnet: (html.match(/href="(magnet:[^"]+)"/i) || [])[1] || null,
-        torrent: (html.match(/href="([^"]*download\.php\?id=\d+[^"]*)"/i) || [])[1] || null
-      };
-    });
-  }
 
-  // ========== ЛОГІН ==========
+  var PARSERS = {
+    uakino:     { search: function (h, q) { return fetchText(h + '/index.php?do=search&subaction=search&story=' + enc(q)).then(function (x) { return parseDleList(x, h); }); }, details: parseDlePage },
+    uaserials:  { search: function (h, q) { return fetchText(h + '/index.php?do=search&subaction=search&story=' + enc(q)).then(function (x) { return parseDleList(x, h); }); }, details: parseDlePage },
+    uaflix:     { search: function (h, q) { return fetchText(h + '/search?q=' + enc(q)).then(function (x) { return parseGenericList(x, h); }); }, details: parseDlePage },
+    klonua:     { search: function (h, q) { return fetchText(h + '/search?q=' + enc(q)).then(function (x) { return parseGenericList(x, h); }); }, details: parseDlePage },
+    eneyida:    { search: function (h, q) { return fetchText(h + '/index.php?do=search&subaction=search&story=' + enc(q)).then(function (x) { return parseDleList(x, h); }); }, details: parseDlePage },
+    moviestape: { search: function (h, q) { return fetchText(h + '/index.php?do=search&subaction=search&story=' + enc(q)).then(function (x) { return parseDleList(x, h); }); }, details: parseDlePage },
+    kinotron:   { search: function (h, q) { return fetchText(h + '/index.php?do=search&subaction=search&story=' + enc(q)).then(function (x) { return parseDleList(x, h); }); }, details: parseDlePage },
+    toloka:     { search: function (h, q) { return fetchText(h + '/tracker.php?nm=' + enc(q) + '&f=1&o=1&s=2').then(function (x) { return parseTolokaList(x, h); }); }, details: parseDlePage }
+  };
+
+  // ========== АВТОРИЗАЦІЯ ==========
   var AUTH = {};
-  (function loadAuth() {
-    try { AUTH = JSON.parse(localStorage.getItem('ut_auth') || '{}'); } catch (e) { AUTH = {}; }
-  })();
-  function saveAuth() {
-    try { localStorage.setItem('ut_auth', JSON.stringify(AUTH)); } catch (e) {}
-  }
+  try { AUTH = JSON.parse(localStorage.getItem('ut_auth') || '{}'); } catch (e) { AUTH = {}; }
 
   function openLoginModal(source, onDone) {
     var overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:10001;display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:100001;display:flex;align-items:center;justify-content:center;padding:20px;';
     var box = document.createElement('div');
-    box.style.cssText = 'background:#141414;border-radius:12px;padding:20px;max-width:400px;width:100%;color:#fff;';
+    box.style.cssText = 'background:#141414;border-radius:12px;padding:20px;max-width:420px;width:100%;color:#fff;';
     box.innerHTML =
-      '<h3 style="margin:0 0 12px;">' + LOGO_SVG + ' ' + source.name + '</h3>' +
-      '<div style="margin-bottom:8px;"><label>Логін (email):</label><input id="ut-login" type="text" style="width:100%;padding:8px;margin-top:4px;border-radius:6px;border:1px solid #444;background:#222;color:#fff;"></div>' +
+      '<h3 style="margin:0 0 12px;display:flex;align-items:center;gap:8px;"><span style="width:32px;height:32px;">' + LOGO_SVG + '</span>' + source.name + '</h3>' +
+      '<div style="margin-bottom:8px;"><label>Логін:</label><input id="ut-login" type="text" style="width:100%;padding:8px;margin-top:4px;border-radius:6px;border:1px solid #444;background:#222;color:#fff;"></div>' +
+      '<div style="margin-bottom:8px;"><label>Пароль:</label><input id="ut-pass" type="password" style="width:100%;padding:8px;margin-top:4px;border-radius:6px;border:1px solid #444;background:#222;color:#fff;"></div>' +
+      '<div style="text-align:right;margin-top:12px;">' +
+        '<button id="ut-cancel" style="padding:8px 14px;border-radius:6px;background:#333;color:#fff;border:none;cursor:pointer;margin-right:6px;">Скасувати</button>' +
+        '<button id="ut-ok" style="padding:8px 14px;border-radius:6px;background:linear-gradient(90deg,#0057B7,#FFD700);color:#111;font-weight:700;border:none;cursor:pointer;">Увійти</button>' +
+      '</div>';
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    box.querySelector('#ut-cancel').onclick = function () { overlay.remove(); };
+    box.querySelector('#ut-ok').onclick = function () {
+      var l = box.querySelector('#ut-login').value.trim();
+      var p = box.querySelector('#ut-pass').value.trim();
+      if (!l || !p) return tShow('Заповніть поля');
+      AUTH[source.id] = { login: l, pass: p };
+      try { localStorage.setItem('ut_auth', JSON.stringify(AUTH)); } catch (e) {}
+      tShow('Вхід збережено: ' + source.name);
+      overlay.remove();
+      if (onDone) onDone();
+    };
+  }
+  function openLoginChooser() {
+    var s = SOURCES.filter(function (x) { return x.auth; })[0];
+    if (!s) return tShow('Немає джерел з авторизацією');
+    openLoginModal(s);
+  }
+
+  // ========== РЕЄСТРАЦІЯ В «ДЖЕРЕЛО» ==========
+  // ГОЛОВНЕ ВИПРАВЛЕННЯ: Lampa.Source.add — саме він додає пункт у меню "Джерело"
+  function registerSource() {
+    if (!window.Lampa) return;
+    if (Lampa.Source && typeof Lampa.Source.add === 'function') {
+      try {
+        Lampa.Source.add({
+          title: PLUGIN_NAME,
+          name: PLUGIN_NAME,
+          icon: '<span style="display:inline-block;width:40px;height:40px;">' + LOGO_SVG + '</span>',
+          onClick: function () { openMainPanel(); }
+        });
+        console.log('[UkraineTeatr] registered in Source');
+      } catch (e) {
+        console.warn('[UkraineTeatr] Source.add failed:', e);
+      }
+    }
+  }
+
+  // ========== РЕЄСТРАЦІЯ В НАЛАШТУВАННЯХ ==========
+  function registerSettings() {
+    if (!window.Lampa || !Lampa.SettingsApi) return;
+    try {
+      Lampa.SettingsApi.addParam({
+        component: 'ukraineteatr',
+        param: { name: 'ukraineteatr_open', type: 'button' },
+        field: {
+          name: PLUGIN_NAME,
+          description: 'Українські джерела: фільми, серіали, торенти',
+          field: {
+            render: function (el) {
+              el.innerHTML = '<div style="display:flex;align-items:center;gap:8px;"><span style="width:36px;height:36px;">' + LOGO_SVG + '</span><span>' + PLUGIN_NAME + '</span></div>';
+              el.onclick = function () { openMainPanel(); };
+            }
+          }
+        }
+      });
+      Lampa.SettingsApi.addParam({
+        component: 'ukraineteatr',
+        param: { name: 'ukraineteatr_login', type: 'button' },
+        field: {
+          name: 'Вхід (логін)',
+          description: 'Авторизація для Toloka та інших',
+          field: {
+            render: function (el) {
+              el.innerHTML = '<div>Вхід</div>';
+              el.onclick = function () { openLoginChooser(); };
+            }
+          }
+        }
+      });
+      console.log('[UkraineTeatr] registered in Settings');
+    } catch (e) {
+      console.warn('[UkraineTeatr] SettingsApi failed:', e);
+    }
+  }
+
+  // ========== КНОПКА В КАРТЦІ ФІЛЬМУ ==========
+  function attachCardButton() {
+    if (!window.Lampa || !Lampa.Listener) return;
+    Lampa.Listener.follow('full', function (e) {
+      if (e.type !== 'complite') return;
+      var obj = e.object && e.object.data;
+      if (!obj) return;
+      var container = document.querySelector('.full-start-new__buttons') || document.querySelector('.full-start__buttons');
+      if (!container || container.querySelector('.ut-open-btn')) return;
+      var btn = document.createElement('div');
+      btn.className = 'ut-open-btn';
+      btn.innerHTML = '<span style="width:28px;height:28px;display:inline-block;vertical-align:middle;">' + LOGO_SVG + '</span> <span>' + PLUGIN_NAME + '</span>';
+      btn.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 14px;margin:6px;background:linear-gradient(90deg,#0057B7,#FFD700);color:#111;border-radius:8px;cursor:pointer;font-weight:700;';
+      btn.onclick = function () {
+        var title = obj.title || obj.name || '';
+        var year = obj.year || (obj.release_date || '').slice(0, 4);
+        var type = obj.name ? 'serial' : 'film';
+        openSourcePicker(title, year, type);
+      };
+      container.appendChild(btn);
+    });
+  }
+
+  // ========== ГОЛОВНА ПАНЕЛЬ ==========
+  function openMainPanel() {
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;';
+    var box = document.createElement('div');
+    box.style.cssText = 'background:#141414;border-radius:12px;padding:16px;max-width:900px;width:100%;color:#fff;max-height:85vh;overflow:auto;';
+    box.innerHTML =
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">' +
+        '<div style="width:40px;height:40px;">' + LOGO_SVG + '</div>' +
+        '<h2 style="margin:0;">' + PLUGIN_NAME + '</h2>' +
+        '<button id="ut-close" style="margin-left:auto;padding:6px 12px;background:#333;color:#fff;border:none;border-radius:6px;cursor:pointer;">✕</button>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
+        '<input id="ut-search" placeholder="Назва фільму/серіалу…" style="flex:1;padding:10px;border-radius:8px;border:1px solid #444;background:#222;color:#fff;">' +
+        '<button id="ut-search-btn" style="padding:10px 16px;background:linear-gradient(90deg,#0057B7,#FFD700);color:#111;border:none;border-radius:8px;font-weight:700;cursor:pointer;">🔍 Пошук</button>' +
+      '</div>' +
+      '<div id="ut-results"></div>';
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    box.querySelector('#ut-close').onclick = function () { overlay.remove(); };
+    overlay.onclick = function (e) { if (e.target === overlay) overlay.remove(); };
+
+    var go = function () {
+      var q = box.querySelector('#ut-search').value.trim();
+      if (!q) return tShow('Введіть запит');
+      runSearchAll(q, box.querySelector('#ut-results'));
+    };
+    box.querySelector('#ut-search-btn').onclick = go;
+    box.querySelector('#ut-search').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+  }
+
+  function runSearchAll(query, container) {
+    container.innerHTML = '<div style="padding:12px;color:#aaa;">Пошук…</div>';
+    Promise.all(SOURCES.map(function (src) {
+      var p = PARSERS[src.id];
+      if (!p) return Promise.resolve([]);
+      return p.search(src.host, query).catch(function () { return []; })
+        .then(function (items) { return items.map(function (i) { i.source = src.id; return i; }); });
+    })).then(function (all) {
+      var flat = [].concat.apply([], all);
+      container.innerHTML = '';
+      if (!flat.length) { container.innerHTML = '<div style="padding:12px;color:#888;">Нічого не знайдено</div>'; return; }
+      flat.forEach(function (it) {
+        var src = SOURCES.filter(function (s) { return s.id === it.source; })[0];
+        var el = document.createElement('div');
+        el.style.cssText = 'display:flex;gap:10px;padding:10px;border-bottom:1px solid #222;cursor:pointer;';
+        el.innerHTML = '<div style="flex:1;font-weight:700;">' + it.title + ' ' + (it.year ? '(' + it.year + ')' : '') +
+          '<span style="display:inline-block;padding:2px 6px;border-radius:4px;background:linear-gradient(90deg,#0057B7,#FFD700);color:#111;font-size:11px;font-weight:700;margin-left:6px;">' + (src ? src.name : it.source) + '</span></div>';
+        el.onclick = function () { openDetails(src, it); };
+        container.appendChild(el);
+      });
+    }).catch(function (e) {
+      container.innerHTML = '<div style="padding:12px;color:#f66;">Помилка: ' + e.message + '</div>';
+    });
+  }
+
+  // ========== ФІЛЬТР ДЖЕРЕЛ ==========
+  function openSourcePicker(title, year, type) {
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;';
+    var box = document.createElement('div');
+    box.style.cssText = 'background:#141414;border-radius:12px;padding:16px;max-width:750px;width:100%;color:#fff;max-height:85vh;overflow:auto;';
+    box.innerHTML = '<h3 style="margin:0 0 12px;display:flex;align-items:center;gap:8px;">' +
+      '<span style="width:32px;height:32px;">' + LOGO_SVG + '</span>' + PLUGIN_NAME + ' — ' + title + '</h3>';
+    var toolbar = document.createElement('div');
+    toolbar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;';
+    var results = document.createElement('div');
+
+    SOURCES.forEach(function (src) {
+      var chip = document.createElement('div');
+      chip.textContent = src.name;
+      chip.style.cssText = 'padding:4px 10px;border-radius:16px;background:#222;color:#fff;border:1px solid #444;cursor:pointer;font-size:13px;';
+      chip.onclick = function () {
+        Array.from(toolbar.children).forEach(function (c) { c.style.background = '#222'; c.style.color = '#fff'; });
+        chip.style.background = 'linear-gradient(90deg,#0057B7,#FFD700)'; chip.style.color = '#111';
+        if (src.auth && !AUTH[src.id]) return openLoginModal(src, function () { load(src); });
+        load(src);
+      };
+      toolbar.appendChild(chip);
+    });
+
+    function load(src) {
+      results.innerHTML = '<div style="padding:12px;color:#aaa;">Завантаження…</div>';
+      var p = PARSERS[src.id];
+      p.search(src.host, title).then(function (items) {
+        results.innerHTML = '';
+        if (!items.length) { results.innerHTML = '<div style="padding:12px;color:#888;">Нічого не знайдено</div>'; return; }
+        var seasons = [];
+        items.forEach(function (i) { var m = (i.title.match(/сезон\s*(\d+)/i) || [])[1]; if (m) seasons.push(+m); });
+        seasons = Array.from(new Set(seasons)).sort();
+        if (seasons.length) {
+          var sbar = document.createElement('div');
+          sbar.style.cssText = 'margin-bottom:8px;';
+          sbar.innerHTML = '<label>Сезон: </label><select id="ut-season-sel" style="background:#1a1a1a;color:#fff;border:1px solid #444;border-radius:6px;padding:4px 8px;">' +
+            '<option value="">Усі</option>' + seasons.map(function (s) { return '<option value="' + s + '">' + s + '</option>'; }).join('') + '</select>';
+          sbar.querySelector('select').onchange = function (e) {
+            var v = e.target.value;
+            Array.from(results.querySelectorAll('.ut-item')).forEach(function (el) {
+              el.style.display = (!v || el.dataset.season === v) ? '' : 'none';
+            });
+          };
+          results.appendChild(sbar);
+        }
+        items.forEach(function (it) {
+          var el = document.createElement('div');
+          el.className = 'ut-item';
+          el.dataset.season = (it.title.match(/сезон\s*(\d+)/i) || [])[1] || '';
+          el.style.cssText = 'padding:10px;border-bottom:1px solid #222;cursor:pointer;';
+          el.textContent = it.title + ' ' + (it.year ? '(' + it.ylid #444;background:#222;color:#fff;"></div>' +
       '<div style="margin-bottom:8px;"><label>Пароль:</label><input id="ut-pass" type="password" style="width:100%;padding:8px;margin-top:4px;border-radius:6px;border:1px solid #444;background:#222;color:#fff;"></div>' +
       '<div style="text-align:right;margin-top:12px;">' +
         '<button id="ut-login-cancel" style="padding:8px 14px;border-radius:6px;background:#333;color:#fff;border:none;cursor:pointer;margin-right:6px;">Скасувати</button>' +
